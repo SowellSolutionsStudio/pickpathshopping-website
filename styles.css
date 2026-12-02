@@ -1298,7 +1298,7 @@
 }
 
 
-/* Launch countdown and consent-based signup: homepage only, full width. */
+/* App downloads and consent-based newsletter: homepage only, full width. */
 .launch-section {
   padding-block:clamp(50px,5.5vw,100px);
   background:linear-gradient(180deg,#fffef9 0%,#f2f9ed 100%);
@@ -1340,7 +1340,7 @@
 .launch-content h2 em {font-style:normal;color:var(--gold);}
 .launch-lead {color:#d1e9dc;font-size:clamp(1.09rem,1.42vw,1.47rem);max-width:760px;line-height:1.7;}
 .launch-availability {position:relative;margin-top:clamp(35px,4vw,65px);}
-/* Two intentionally equal-sized store-badge displays, never interactive before launch. */
+/* Equal-sized badges: Android is linked; iPhone remains informational. */
 .launch-store-row {
   display:grid;
   grid-template-columns:repeat(2,minmax(0,1fr));
@@ -1375,6 +1375,25 @@
 }
 .launch-store--google img { transform:scale(1.05); }
 .launch-store--apple img { transform:scale(.93); }
+.launch-store--available {
+  cursor:pointer;
+  text-decoration:none;
+  transition:background .2s,box-shadow .2s,transform .2s;
+}
+.launch-store--available img {filter:none;}
+.launch-store--available:hover {
+  background:rgba(255,255,255,.12);
+  box-shadow:0 10px 28px rgba(0,19,13,.24);
+  transform:translateY(-2px);
+}
+.launch-store--available:focus-visible {
+  outline:3px solid var(--gold);
+  outline-offset:4px;
+}
+@media(prefers-reduced-motion:reduce) {
+  .launch-store--available {transition:none;}
+  .launch-store--available:hover {transform:none;}
+}
 .launch-store-stamp {
   position:absolute;
   z-index:2;

@@ -17,7 +17,7 @@
     button.textContent = "Taking you to confirmation…";
     window.addEventListener("pageshow", () => {
       button.disabled = false;
-      button.innerHTML = 'Notify me at launch <span aria-hidden="true">↗</span>';
+      button.innerHTML = 'Sign me up for updates <span aria-hidden="true">↗</span>';
     }, { once: true });
   });
 })();
