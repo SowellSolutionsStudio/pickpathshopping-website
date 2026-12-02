@@ -42,6 +42,8 @@ const PICKPATH = Object.freeze({
   previewReturn: 'https://sowellsolutionsstudio.github.io/pickpathshopping-website/',
   liveReturn: 'https://pickpathshopping.com/',
   webAppUrl: 'https://script.google.com/macros/s/AKfycbwe_TGmwyWOcVIMUKmUR5383a-vbyUsf3jMcmv1ejSH3upw9HkjxZfm3RiAGZ_0wnws/exec',
+  confirmPageUrl: 'https://pickpathshopping.com/confirm/',
+  unsubscribePageUrl: 'https://pickpathshopping.com/unsubscribe/',
   playUrl: 'https://play.google.com/store/apps/details?id=com.pickpathshopping.app',
   supportEmail: 'info@pickpathshopping.com',
   senderEmail: 'marketing@pickpathshopping.com',
@@ -92,7 +94,7 @@ function doGet(e) {
 function doPost(e) {
   const p = e && e.parameter ? e.parameter : {};
   if (p.action === 'confirm' || p.action === 'unsubscribe') {
-    return processTokenAction_(String(p.action), String(p.token || ''));
+    return processTokenAction_(String(p.action), String(p.token || ''), p.channel === 'website');
   }
   return receiveSignup_(p);
 }
@@ -229,11 +231,11 @@ function sendConfirmation_(tables, row, now) {
   const expires = new Date(Date.parse(now) + PICKPATH.tokenLifetimeMs).toISOString();
   sheet.getRange(row, 9, 1, 2).setValues([[tokenHash_(token), expires]]);
   SpreadsheetApp.flush();
-  const url = PICKPATH.webAppUrl + '?action=confirm&token=' + token;
+  const url = PICKPATH.confirmPageUrl + '?token=' + token;
   // Give even unverified recipients a way to stop these emails.
   // GET only opens the unsubscribe form; the user must explicitly POST to unsubscribe.
   const unsubscribeToken = makeToken_();
-  const unsubscribeUrl = PICKPATH.webAppUrl + '?action=unsubscribe&token=' + unsubscribeToken;
+  const unsubscribeUrl = PICKPATH.unsubscribePageUrl + '?token=' + unsubscribeToken;
   sheet.getRange(row, 14).setValue(tokenHash_(unsubscribeToken));
   SpreadsheetApp.flush();
   sendPickPathEmail_(
@@ -260,11 +262,23 @@ function sendConfirmation_(tables, row, now) {
   return true;
 }
 
-/** POST-only token action. Never change account state on GET requests. */
-function processTokenAction_(action, token) {
+/**
+ * One verified business action, with two presentations:
+ * - Original Apps Script HTML form (backward compatibility for old emails).
+ * - JSON result for a Cloudflare Worker acting on behalf of our own website.
+ * Both mutate only on POST, and both use the same hashed, one-time tokens.
+ */
+function processTokenAction_(action, token, websiteMode) {
+  function respond(ok, title, message, code) {
+    if (websiteMode) {
+      return ContentService.createTextOutput(JSON.stringify({
+        ok: ok, title: title, message: message, code: code
+      })).setMimeType(ContentService.MimeType.JSON);
+    }
+    return htmlPage_(title, title, message, '', ok);
+  }
   if (!validToken_(token)) {
-    return htmlPage_('Link unavailable', 'This link is not valid.',
-      'Return to pickpathshopping.com to subscribe again.', '', false);
+    return respond(false, 'Link unavailable', 'This link is not valid. Please request a new email.', 'invalid');
   }
   const lock = LockService.getScriptLock();
   lock.waitLock(20000);
@@ -273,8 +287,9 @@ function processTokenAction_(action, token) {
     const column = action === 'confirm' ? 9 : 14;
     const row = findByColumn_(tables.sheet, column, tokenHash_(token));
     if (row < 0) {
-      return htmlPage_('Link unavailable', 'This link has expired or was already used.',
-        'You can subscribe again at pickpathshopping.com.', '', false);
+      return respond(false, 'Link unavailable',
+        'This link has expired or was already used. You can subscribe again on our website.',
+        'used_or_missing');
     }
     if (action === 'unsubscribe') {
       tables.sheet.getRange(row, 3).setValue('Unsubscribed');
@@ -282,17 +297,17 @@ function processTokenAction_(action, token) {
       tables.sheet.getRange(row, 9, 1, 2).clearContent();
       audit_(tables.audit, tables.sheet, row, 'Unsubscribed', new Date().toISOString());
       SpreadsheetApp.flush();
-      return htmlPage_('Unsubscribed', 'You have been unsubscribed.',
-        'You will not receive further PickPath marketing updates.', '', true);
+      return respond(true, 'You are unsubscribed',
+        'You will not receive further PickPath marketing updates.', 'unsubscribed');
     }
     if (String(tables.sheet.getRange(row, 3).getValue()) !== 'Pending email verification') {
-      return htmlPage_('Link unavailable', 'This link has already been used.',
-        'You can request a new one by subscribing again.', '', false);
+      return respond(false, 'Link unavailable', 'This link has already been used.', 'already_used');
     }
     const expires = Date.parse(String(tables.sheet.getRange(row, 10).getValue() || ''));
     if (!Number.isFinite(expires) || expires <= Date.now()) {
-      return htmlPage_('Expired confirmation', 'Your confirmation link has expired.',
-        'Return to pickpathshopping.com and submit the signup form again.', '', false);
+      return respond(false, 'Confirmation expired',
+        'Your link has expired. Please enter your address again on the PickPath website.',
+        'expired');
     }
     const now = new Date().toISOString();
     tables.sheet.getRange(row, 3).setValue('Subscribed');
@@ -304,15 +319,16 @@ function processTokenAction_(action, token) {
       sendWelcome_(tables, row);
     } catch (err) {
       console.error('Welcome email is pending: ' + String(err));
-      return htmlPage_('Email confirmed', 'Your PickPath subscription is confirmed!',
-        'Your welcome email is delayed. You can download the Android app now.', '', true);
+      return respond(true, 'Email confirmed',
+        'Your email is verified. Your welcome email has been delayed, but you can download PickPath now.',
+        'welcome_pending');
     }
-    return htmlPage_('Email confirmed', 'Welcome to PickPath!',
-      'Your email is verified and your welcome message is on its way.', '', true);
+    return respond(true, 'Welcome to PickPath!',
+      'Your email is verified and your welcome message is on its way.', 'confirmed');
   } catch (err) {
     console.error('PickPath email verification request failed: ' + String(err));
-    return htmlPage_('Unable to complete request', 'Something went wrong.',
-      'Please try again or contact info@pickpathshopping.com.', '', false);
+    return respond(false, 'Unable to complete request',
+      'Please try again, or contact info@pickpathshopping.com.', 'server_error');
   } finally {
     lock.releaseLock();
   }
@@ -328,7 +344,7 @@ function sendWelcome_(tables, row) {
   if (!validEmail_(email)) return false;
   requireMailQuota_(0);
   const token = makeToken_();
-  const url = PICKPATH.webAppUrl + '?action=unsubscribe&token=' + token;
+  const url = PICKPATH.unsubscribePageUrl + '?token=' + token;
   sheet.getRange(row, 14).setValue(tokenHash_(token));
   SpreadsheetApp.flush();
   sendPickPathEmail_(
