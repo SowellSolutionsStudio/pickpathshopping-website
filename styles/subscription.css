@@ -1,0 +1,27 @@
+:root{color-scheme:light;--green:#005a3e;--ink:#173d30;--soft:#f5f7ef;--muted:#526b60;--coral:#ef5b48;--border:#dce6d9}
+*{box-sizing:border-box}
+body{margin:0;min-height:100svh;background:radial-gradient(ellipse at top left,#e4f0e0 0%,#f4f8ec 45%,#e9f4e8 100%);font:16px/1.6 system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;color:var(--ink)}
+.topline{height:7px;background:linear-gradient(90deg,#005a3e,#20734b,#ef5b48)}
+.frame{width:min(100% - 32px,610px);margin:clamp(36px,9vh,90px) auto 44px}
+.panel{overflow:hidden;border:1px solid var(--border);border-radius:24px;background:#fffefa;box-shadow:0 24px 75px rgba(12,61,42,.13)}
+.panel-brand{background:var(--green);padding:25px 35px}
+.identity{display:flex;align-items:center;gap:14px;color:#fff;text-decoration:none;font-size:1.45rem;font-weight:750;line-height:1.1}
+.identity strong{font-weight:450}
+.identity img{background:white;border-radius:14px;padding:3px;object-fit:contain}
+.panel-content{padding:clamp(27px,6vw,46px) clamp(22px,6vw,44px)}
+.eyebrow{font-size:12px;letter-spacing:.16em;font-weight:850;text-transform:uppercase;color:#c44c3b;margin:0 0 16px}
+h1{line-height:1.1;letter-spacing:-.035em;font-size:clamp(2rem,5vw,2.9rem);margin:0 0 18px}
+.lead{color:var(--muted);font-size:1.03rem;max-width:47ch;margin:0 0 27px}
+button{background:var(--coral);border:0;border-radius:12px;color:white;padding:15px 26px;font:750 16px system-ui,-apple-system,"Segoe UI",sans-serif;cursor:pointer;transition:filter .15s}
+button:hover{filter:brightness(.93)}
+button:focus-visible,a:focus-visible{outline:3px solid #e9a427;outline-offset:4px}
+button:disabled{opacity:.7;cursor:wait}
+.smallprint{font-size:12px;color:#63786d;margin:24px 0 0;max-width:53ch}
+#subscription-status{border-radius:12px;padding:15px 18px;margin-top:18px;background:#eff7ee;border:1px solid #cce5d0;color:#174a30}
+#subscription-status[data-error=true]{background:#fff5f1;border-color:#f1cbbd;color:#853e2c}
+.panel-footer{background:var(--soft);border-top:1px solid var(--border);padding:22px clamp(22px,6vw,44px);font-size:13px;color:#5b7569}
+.panel-footer nav{display:flex;flex-wrap:wrap;gap:18px;margin-bottom:12px}
+a{color:#0e684a}
+.panel-footer p{margin:0 0 3px}
+.back{text-align:center;font-size:14px;margin-top:24px}
+@media (prefers-reduced-motion:reduce){button{transition:none}}

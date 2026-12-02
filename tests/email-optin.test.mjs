@@ -40,6 +40,7 @@ function make(count=2){
   Utilities:{getUuid:randomUUID,computeDigest:(_algo,value)=>[...createHash("sha256").update(value).digest()].map(b=>b>127?b-256:b),DigestAlgorithm:{SHA_256:"SHA_256"},Charset:{UTF_8:"UTF_8"}},
   LockService:{getScriptLock:()=>({waitLock(){},releaseLock(){}})},
   HtmlService:{createHtmlOutput:html=>({html,setTitle(name){this.title=name;return this;}})},
+  ContentService:{MimeType:{JSON:"application/json"},createTextOutput:text=>({text,setMimeType(type){this.mimeType=type;return this;}})},
   console:{log(){},error(){}}
  };
  vm.runInNewContext(source,g,{filename:"Code.gs"});g.setupPickPathSignups();
@@ -166,7 +167,7 @@ test("email designs include the actual PickPath logo, website, policy pages and 
 test("unverified recipients can unsubscribe directly from verification emails with explicit POST",()=>{
  const f=make(0);f.signup("not-me@example.test");
  const confirm=f.token(f.sent[0]);
- const unsubscribe=f.sent[0].body.match(/action=unsubscribe&token=([0-9a-f]{64})/)?.[1];
+ const unsubscribe=f.sent[0].body.match(/\/unsubscribe\/\?token=([0-9a-f]{64})/)?.[1];
  assert.match(unsubscribe,/^[0-9a-f]{64}$/);
  f.get("unsubscribe",unsubscribe);
  assert.equal(f.subscribers.getRange(2,3).getValue(),"Pending email verification");
@@ -195,4 +196,64 @@ test("marketing address as the script owner's primary Gmail account needs no ali
  assert.equal(f.sent.length,1);
  assert.equal(f.sent[0].from,undefined);
  assert.equal(f.sent[0].replyTo,"marketing@pickpathshopping.com");
+});
+
+test("new verification emails send subscribers to the PickPath website, not to Google Apps Script",()=>{
+ const f=make(0);f.signup("on-site@example.test");
+ assert.match(f.sent[0].body,/https:\/\/pickpathshopping\.com\/confirm\/\?token=[0-9a-f]{64}/);
+ assert.match(f.sent[0].body,/https:\/\/pickpathshopping\.com\/unsubscribe\/\?token=[0-9a-f]{64}/);
+ assert.doesNotMatch(f.sent[0].body,/script\.google\.com/);
+ f.post("confirm",f.token(f.sent[0]));
+ assert.match(f.sent[1].body,/https:\/\/pickpathshopping\.com\/unsubscribe\/\?token=[0-9a-f]{64}/);
+});
+
+test("first-party JSON transport confirms once and does not expose subscriber details",()=>{
+ const f=make(0);f.signup("json@example.test");
+ const token=f.token(f.sent[0]);
+ assert.equal(f.subscribers.getRange(2,3).getValue(),"Pending email verification");
+ const page=f.g.doGet({parameter:{action:"confirm",token}});
+ assert.match(page.html,/Confirm subscription/);
+ assert.equal(f.subscribers.getRange(2,3).getValue(),"Pending email verification");
+ const result=f.g.doPost({parameter:{action:"confirm",token,channel:"website"}});
+ assert.equal(result.mimeType,"application/json");
+ const data=JSON.parse(result.text);
+ assert.deepEqual({ok:data.ok,code:data.code},{ok:true,code:"confirmed"});
+ assert.doesNotMatch(result.text,/json@example\.test|token|@example\.test/);
+ assert.equal(f.subscribers.getRange(2,3).getValue(),"Subscribed");
+ assert.equal(f.sent.length,2);
+ const repeated=f.g.doPost({parameter:{action:"confirm",token,channel:"website"}});
+ assert.equal(JSON.parse(repeated.text).ok,false);
+ assert.equal(f.sent.length,2);
+});
+
+test("first-party JSON transport unsubscribes pending users without verification",()=>{
+ const f=make(0);f.signup("pending@example.test");
+ const confirm=f.token(f.sent[0]);
+ const unsub=f.sent[0].body.match(/\/unsubscribe\/\?token=([0-9a-f]{64})/)?.[1];
+ const result=f.g.doPost({parameter:{action:"unsubscribe",token:unsub,channel:"website"}});
+ assert.deepEqual({ok:JSON.parse(result.text).ok,code:JSON.parse(result.text).code},{ok:true,code:"unsubscribed"});
+ assert.equal(f.subscribers.getRange(2,3).getValue(),"Unsubscribed");
+ f.g.doPost({parameter:{action:"confirm",token:confirm,channel:"website"}});
+ assert.equal(f.subscribers.getRange(2,3).getValue(),"Unsubscribed");
+ assert.equal(f.sent.length,1);
+});
+
+test("first-party JSON rejects expired and invalid confirmation tokens without sending mail",()=>{
+ const f=make(0);f.signup("expired@example.test");const token=f.token(f.sent[0]);
+ f.subscribers.getRange(2,10).setValue("2020-01-01T00:00:00.000Z");
+ let d=JSON.parse(f.g.doPost({parameter:{action:"confirm",token,channel:"website"}}).text);
+ assert.equal(d.ok,false);assert.equal(d.code,"expired");
+ d=JSON.parse(f.g.doPost({parameter:{action:"confirm",token:"invalid",channel:"website"}}).text);
+ assert.equal(d.ok,false);assert.equal(d.code,"invalid");
+ assert.equal(f.subscribers.getRange(2,3).getValue(),"Pending email verification");
+ assert.equal(f.sent.length,1);
+});
+
+test("first-party JSON marks a confirmed email as successful even if welcome email is delayed",()=>{
+ const f=make(0);f.signup("pending-welcome@example.test");const token=f.token(f.sent[0]);
+ f.failMail(true);
+ const data=JSON.parse(f.g.doPost({parameter:{action:"confirm",token,channel:"website"}}).text);
+ assert.equal(data.ok,true);assert.equal(data.code,"welcome_pending");
+ assert.equal(f.subscribers.getRange(2,3).getValue(),"Subscribed");
+ assert.equal(f.sent.length,1);
 });
