@@ -108,3 +108,30 @@ test("no subscriber information leaks from status page and invalid token",()=>{
  assert.match(f.post("confirm","wrong").html,/not valid/);
  assert.equal(f.subscribers.getRange(2,3).getValue(),"Pending email verification");
 });
+
+test("v2 general newsletter opt-in records its own consent text and still sends verification first",()=>{
+ const f=make(0);
+ f.g.doPost({parameter:{siteOrigin:"https://pickpathshopping.com",email:"newsletter@example.test",
+ marketingConsent:"yes",consentVersion:"2026-12-01-v2",companyWebsite:""}});
+ assert.equal(f.subscribers.getRange(2,5).getValue(),"2026-12-01-v2");
+ assert.match(f.subscribers.getRange(2,6).getValue(),/shopping tips/);
+ assert.equal(f.subscribers.getRange(2,3).getValue(),"Pending email verification");
+ assert.equal(f.sent.length,1);
+});
+test("an unsubscribe followed by explicit new opt-in still requires email confirmation",()=>{
+ const f=make(0);f.signup("return@example.test");
+ f.post("confirm",f.token(f.sent[0]));
+ f.post("unsubscribe",f.token(f.sent[1]));
+ assert.equal(f.subscribers.getRange(2,3).getValue(),"Unsubscribed");
+ f.signup("return@example.test");
+ assert.equal(f.subscribers.getRange(2,3).getValue(),"Pending email verification");
+ assert.equal(f.subscribers.getRange(2,13).getValue(),"");
+ assert.equal(f.sent.length,3);
+});
+test("confirmation and unsubscribe forms target the top window to work in Apps Script HTML iframe",()=>{
+ const f=make(0);f.signup("form@example.test");const token=f.token(f.sent[0]);
+ const page=f.get("confirm",token);
+ assert.match(page.html,/<base target="_top">/);
+ assert.match(page.html,/<form method="POST" target="_top"/);
+ assert.equal(f.subscribers.getRange(2,3).getValue(),"Pending email verification");
+});
