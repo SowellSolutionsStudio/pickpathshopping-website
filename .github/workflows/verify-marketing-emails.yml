@@ -2,7 +2,7 @@ name: Verify PickPath consent email lifecycle (branded sender)
 on:
   push:
     branches:
-      - feat/verified-marketing-emails
+      - feat/branded-marketing-email-sender
     paths:
       - .github/workflows/verify-marketing-emails.yml
 permissions:
