@@ -1,4 +1,4 @@
-name: Verify PickPath consent email lifecycle (v2 compatibility)
+name: Verify PickPath consent email lifecycle (branded sender)
 on:
   push:
     branches:

@@ -29,12 +29,14 @@ function make(count=2){
  const text="I agree to receive marketing emails from Sowell Solutions LLC (Sowell Solutions Studio) about PickPath Shopping, including launch announcements and occasional product updates. I can unsubscribe at any time using the link in each marketing email.";
  const old=Array.from({length:count},(_,i)=>["legacy"+(i+1)+"@example.test","2026-11-09T14:51:13Z","Pending email verification","Yes","2026-11-07-v1",text,"https://pickpathshopping.com","2026-11-09T14:51:13Z"]);
  const subscribers=new Sheet(head,old),audit=new Sheet(auditHead),props=new Map(),sent=[];
- let quota=100,fail=false;
+ let quota=100,fail=false,aliases=["marketing@pickpathshopping.com"],primary="tfeener13@gmail.com";
  const spreadsheet={getId:()=>"sample-sheet",getName:()=>"PickPath signups",getSheetByName:name=>name==="Launch Signups"?subscribers:name==="Consent Log"?audit:null};
  const g={
   SpreadsheetApp:{getActiveSpreadsheet:()=>spreadsheet,openById:id=>{assert.equal(id,"sample-sheet");return spreadsheet;},flush(){}},
   PropertiesService:{getScriptProperties:()=>({getProperty:k=>props.get(k)||null,setProperty:(k,v)=>props.set(k,v)})},
-  MailApp:{getRemainingDailyQuota:()=>quota,sendEmail:message=>{if(fail)throw Error("simulated failure");sent.push(message);quota--;}},
+  MailApp:{getRemainingDailyQuota:()=>quota},
+  GmailApp:{getAliases:()=>aliases,sendEmail:(to,subject,body,options)=>{if(fail)throw Error("simulated failure");sent.push({to,subject,body,...options});quota--;}},
+  Session:{getEffectiveUser:()=>({getEmail:()=>primary})},
   Utilities:{getUuid:randomUUID,computeDigest:(_algo,value)=>[...createHash("sha256").update(value).digest()].map(b=>b>127?b-256:b),DigestAlgorithm:{SHA_256:"SHA_256"},Charset:{UTF_8:"UTF_8"}},
   LockService:{getScriptLock:()=>({waitLock(){},releaseLock(){}})},
   HtmlService:{createHtmlOutput:html=>({html,setTitle(name){this.title=name;return this;}})},
@@ -44,7 +46,7 @@ function make(count=2){
  return {g,subscribers,audit,sent,old,token:mail=>mail.body.match(/[?&]token=([0-9a-f]{64})/)?.[1],
   signup:email=>g.doPost({parameter:{siteOrigin:"https://pickpathshopping.com",email,marketingConsent:"yes",consentVersion:"2026-11-07-v1",companyWebsite:""}}),
   post:(action,token)=>g.doPost({parameter:{action,token}}),get:(action,token)=>g.doGet({parameter:{action,token}}),
-  failMail:value=>{fail=value;},setQuota:value=>{quota=value;}
+  failMail:value=>{fail=value;},setQuota:value=>{quota=value;},setAliases:value=>{aliases=value;},setPrimary:value=>{primary=value;}
  };
 }
 test("original rows remain intact and setup adds only I:N",()=>{
@@ -134,4 +136,63 @@ test("confirmation and unsubscribe forms target the top window to work in Apps S
  assert.match(page.html,/<base target="_top">/);
  assert.match(page.html,/<form method="POST" target="_top"/);
  assert.equal(f.subscribers.getRange(2,3).getValue(),"Pending email verification");
+});
+
+test("email designs include the actual PickPath logo, website, policy pages and unsubscribe in each message",()=>{
+ const f=make(0);f.signup("design@example.test");
+ const confirmation=f.sent[0];
+ assert.equal(confirmation.from,"marketing@pickpathshopping.com");
+ assert.equal(confirmation.replyTo,"marketing@pickpathshopping.com");
+ assert.match(confirmation.htmlBody,/https:\/\/pickpathshopping\.com\/assets\/brand\.png/);
+ for(const link of ["/privacy/","/terms/","/support/","https://pickpathshopping.com/"]) {
+   assert.ok(confirmation.htmlBody.includes(link), "Missing footer navigation: "+link);
+ }
+ assert.match(confirmation.htmlBody,/Unsubscribe \/ stop these emails/);
+ assert.match(confirmation.body,/Stop PickPath emails:/);
+ const links=[...confirmation.body.matchAll(/token=([0-9a-f]{64})/g)].map(m=>m[1]);
+ assert.equal(links.length,2);
+ assert.notEqual(links[0],links[1]);
+ const token=f.token(confirmation);
+ f.post("confirm",token);
+ assert.equal(f.sent.length,2);
+ const welcome=f.sent[1];
+ assert.equal(welcome.from,"marketing@pickpathshopping.com");
+ assert.match(welcome.htmlBody,/https:\/\/pickpathshopping\.com\/assets\/brand\.png/);
+ assert.match(welcome.htmlBody,/Unsubscribe \/ stop these emails/);
+ assert.match(welcome.htmlBody,/play.google.com\/store\/apps\/details\?id=com.pickpathshopping.app/);
+ assert.match(welcome.body,/Stop PickPath emails:/);
+});
+
+test("unverified recipients can unsubscribe directly from verification emails with explicit POST",()=>{
+ const f=make(0);f.signup("not-me@example.test");
+ const confirm=f.token(f.sent[0]);
+ const unsubscribe=f.sent[0].body.match(/action=unsubscribe&token=([0-9a-f]{64})/)?.[1];
+ assert.match(unsubscribe,/^[0-9a-f]{64}$/);
+ f.get("unsubscribe",unsubscribe);
+ assert.equal(f.subscribers.getRange(2,3).getValue(),"Pending email verification");
+ f.post("unsubscribe",unsubscribe);
+ assert.equal(f.subscribers.getRange(2,3).getValue(),"Unsubscribed");
+ f.post("confirm",confirm);
+ assert.equal(f.subscribers.getRange(2,3).getValue(),"Unsubscribed");
+ assert.equal(f.sent.length,1);
+});
+
+test("marketing sender must be verified: no silent fallback to personal Gmail",()=>{
+ const f=make(0);f.setAliases([]);
+ assert.throws(()=>f.g.checkPickPathSender(),/marketing@pickpathshopping.com is not/);
+ const result=f.signup("noalias@example.test");
+ assert.match(result.html,/confirmation email could not be sent/);
+ assert.equal(f.sent.length,0);
+ assert.equal(f.subscribers.getRange(2,3).getValue(),"Pending email verification");
+ f.setAliases(["marketing@pickpathshopping.com"]);
+ assert.equal(f.g.checkPickPathSender(),true);
+});
+
+test("marketing address as the script owner's primary Gmail account needs no alias From override",()=>{
+ const f=make(0);f.setAliases([]);f.setPrimary("marketing@pickpathshopping.com");
+ assert.equal(f.g.checkPickPathSender(),true);
+ f.signup("primary@example.test");
+ assert.equal(f.sent.length,1);
+ assert.equal(f.sent[0].from,undefined);
+ assert.equal(f.sent[0].replyTo,"marketing@pickpathshopping.com");
 });
