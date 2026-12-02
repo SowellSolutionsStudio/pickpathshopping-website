@@ -12,11 +12,30 @@ This is the source for the **existing** bound Google Apps Script attached to the
 - Replies go to **info@pickpathshopping.com**, with sender display name **PickPath Shopping**. Actual From address is the Google account that owns the Apps Script deployment, not necessarily info@.
 - Existing v1 consent wording (2026-11-07-v1) remains accepted. The receiver also supports version **2026-12-01-v2** for general marketing news, feature updates, shopping tips and release information. The current live website form **still uses v1** until the backend is activated and tested.
 
+## Branded sender and email template (December 2026)
+
+The HTML verification and welcome emails now use the actual PickPath logo hosted at `https://pickpathshopping.com/assets/brand.png`, the green/coral brand colors, and links to the website, Privacy Policy, Terms of Service, Help, and unsubscribe. Both HTML and plain-text parts include opt-out links and the legal business mailing address. Unverified recipients may click **Unsubscribe / stop these emails**, which opens an explicit confirmation page and removes them from pending invitations. The email will not confirm or unsubscribe automatically when scanned by a mail security service.
+
+### Critical: use the marketing sender, not the personal Google address
+
+Google Apps Script's `MailApp.sendEmail` cannot select a custom **From** address. This source now uses `GmailApp.sendEmail` with verified Gmail send-as identity `marketing@pickpathshopping.com`. It will **refuse to send** if the owner of the existing Apps Script Web app has not verified that address in their own Gmail sending identities. It never silently falls back to the personal Gmail From address.
+
+1. Open the Gmail account that owns the existing **Apps Script deployment**. Under **Settings → See all settings → Accounts and Import → Send mail as**, confirm **marketing@pickpathshopping.com** appears and is verified. The screenshot of a sender configured in another account does not establish its availability to the deployment owner.
+2. Copy the updated full [Code.gs](./Code.gs) to the bound PickPath Apps Script project and **Save**.
+3. From the function dropdown run **checkPickPathSender**. Approve the new Gmail access permission if Google requests it. This checks for `marketing@pickpathshopping.com` as the owner's primary address or an available `GmailApp.getAliases()` send-as alias. It does **not send email or modify subscribers**.
+4. **Only after a PASS**: select **Deploy → Manage deployments → Edit → New version → Deploy**, preserving the existing `/exec` URL and Execute-as-Me setting.
+5. Test with a new email address you control. The verification and welcome emails should show **From: PickPath Shopping <marketing@pickpathshopping.com>**, Reply-To the same address, logo in the email body, and functioning links. Test the verification-email unsubscribe on a disposable test address, or the welcome unsubscribe on a confirmed address.
+6. For testing an existing account already marked Subscribed and Welcome Sent, **do not reset real subscriber status** just to receive the welcome again. Use a new email address you control.
+
+**Sender avatar:** The round Gmail sender photo is not controlled by HTML and may continue to reflect the sending Google Account or a contact photo. For a separate brand sender avatar, use a real company-owned Google sending identity with a branded account profile image. Universal authenticated logo display can require BIMI and a certificate; do not change a personal Google Account's profile picture just to make one email look branded.
+
+**Future compatibility:** Google has announced changes to third-party **Send mail as** support starting January 2027. Google Workspace aliases and other Google-hosted identities are treated differently from third-party accounts. If marketing@ is hosted outside Google, plan a verified domain transactional email provider rather than relying on a personal Gmail external alias indefinitely. See [Gmail Help](https://support.google.com/mail/answer/22370).
+
 ## Activate on your existing Google Sheet (do not create a new sheet)
 
 1. Open your private PickPath Google Sheet. Choose **Extensions → Apps Script**.
-2. Replace the existing Code.gs with this repository's entire [Code.gs](./Code.gs) and save.
-3. In the function dropdown choose **setupPickPathSignups** and click **Run**. Approve the Google permissions, including sending email. Check that the original subscriber rows are intact and that columns I through N were added.
+2. Replace the existing Code.gs with this repository's entire [Code.gs](./Code.gs) and save. With the branded sender update, **run checkPickPathSender and require PASS before deploying**. GmailApp will request Gmail authorization.
+3. In the function dropdown choose **setupPickPathSignups** and click **Run**. You may skip rerunning setup if it completed before; it is safe/idempotent. Approve the Google permissions, including sending email. Check that the original subscriber rows are intact and that columns I through N were added.
 4. Go to **Deploy → Manage deployments**. Select the **existing** Web app, choose **Edit**, select **New version** and click **Deploy**. Keep **Execute as Me** and **Who has access: Anyone**. Reuse the exact existing /exec URL.
 5. **Test with an email address you control** from https://pickpathshopping.com/#download. Open the verification email, click its confirmation button, and check that you receive the welcome email and Google Play link. Test the unsubscribe link and its button, then verify the spreadsheet status shows **Unsubscribed**.
 6. Only after that test passes, select the function **sendPendingConfirmations** in the Apps Script editor and click **Run** once. That sends verification invitations to the original two pending, consented signup addresses. It does not send marketing until those addresses confirm.

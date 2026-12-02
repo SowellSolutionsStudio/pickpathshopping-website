@@ -34,3 +34,7 @@ The production pages are indexable. The 404 page deliberately retains `noindex`.
 ## Maintenance
 
 Legal pages and the application's in-app legal copy must remain in sync before Google Play submission. Verify feature claims and support details before publishing. Avoid analytics, trackers, or third-party embeds without updating the privacy policy. The general PickPath updates signup posts to the existing Google Apps Script receiver. Its original consent-version contract stays intact. The updated source-only receiver confirmation copy needs a manual Apps Script redeploy, documented in integrations/launch-signups/README.md.
+
+### Marketing email identity
+
+The signup receiver uses GmailApp to send both verification and welcome emails from the verified `marketing@pickpathshopping.com` account/alias. It fails closed without that sending identity. Before updating the existing deployed Apps Script code, run `checkPickPathSender` as its owner and confirm `PASS`; follow `integrations/launch-signups/README.md`. The website form itself is unaffected by editing this repository until the bound Apps Script is redeployed.
