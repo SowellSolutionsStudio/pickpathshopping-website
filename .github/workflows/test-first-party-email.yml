@@ -1,0 +1,25 @@
+name: Validate first-party email confirmation
+on:
+  push:
+    branches:
+      - feat/first-party-email-verification
+    paths:
+      - .github/workflows/test-first-party-email.yml
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 7
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Test Apps Script subscription flows and Cloudflare API relay
+        run: node --test tests/*.test.mjs
+      - name: Syntax check first-party site, Apps Script, and Worker
+        run: |
+          node --check scripts/subscription-action.js
+          node --check cloudflare/subscription-worker.mjs
+          node --check integrations/launch-signups/Code.gs
