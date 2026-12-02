@@ -1,5 +1,5 @@
 /**
- * PickPath Shopping prelaunch signup receiver, Google Apps Script.
+ * PickPath Shopping news and marketing signup receiver, Google Apps Script.
  *
  * Install this as a script BOUND to your private PickPath signup spreadsheet.
  *
@@ -94,7 +94,7 @@ function doPost(e) {
     const consent = String(p.marketingConsent || '') === 'yes';
     const version = String(p.consentVersion || '');
     if (!consent || version !== PICKPATH.consentVersion) {
-      return resultPage_(false, 'Please agree to receive launch emails before signing up.', returnUrl, true);
+      return resultPage_(false, 'Please agree to receive PickPath updates before signing up.', returnUrl, true);
     }
     if (!validEmail_(email)) {
       return resultPage_(false, 'Please enter a valid email address.', returnUrl, true);
@@ -151,7 +151,7 @@ function doPost(e) {
     }
 
     return resultPage_(true,
-      "You're on the launch-interest list! We'll confirm your email before marketing begins.",
+      "You're on the PickPath updates list! We'll confirm your email before marketing begins.",
       returnUrl, true);
   } catch (error) {
     console.error('PickPath signup failed: ' + String(error));
@@ -213,5 +213,5 @@ function resultPage_(success, message, destination, showReturn) {
     '</div><h1>' + heading + '</h1><p>' + message + '</p>' +
     link + '</main></body></html>';
   return HtmlService.createHtmlOutput(page)
-    .setTitle('PickPath Shopping | Launch Notifications');
+    .setTitle('PickPath Shopping | News and Updates');
 }

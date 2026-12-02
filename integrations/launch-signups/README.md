@@ -1,4 +1,4 @@
-# PickPath launch signups: Google Sheet receiver
+# PickPath news and marketing signups: Google Sheet receiver
 
 This integration belongs to **Sowell Solutions LLC** and records voluntary marketing signup requests from the PickPath website.
 
@@ -21,6 +21,8 @@ This integration belongs to **Sowell Solutions LLC** and records voluntary marke
 - **Pending email verification** is not double opt-in. Verify addresses via your eventual email provider's opt-in flow before sending marketing to unverified contacts.
 - Your outgoing marketing mail must identify the sender, include a valid postal mailing address, and include a functioning unsubscribe mechanism. Maintain the Google Sheet status when unsubscribes occur.
 - Update the website Privacy Policy **before enabling the form** to disclose collection of email, consent proof and Google Sheets processing.
+- The website now offers a general PickPath news-and-updates signup. This repository updates the backend confirmation text to match, but the **deployed Google Apps Script continues to use the old confirmation copy until a new version is deployed**. To update it without changing the public form URL, copy this folder's updated `Code.gs` into the existing bound Apps Script project, then select **Deploy → Manage deployments → Edit (pencil) → Version: New version → Deploy**. Do not create a new sheet or change the existing `/exec` URL.
+- The original consent text/version (`2026-11-07-v1`) and `Launch Signups` internal sheet tab are preserved intentionally. They are compatible with the existing deployed endpoint and historical records; do not alter them without coordinating the live form and receiver first.
 - Changes to this file require updating/redeploying the corresponding Apps Script deployment.
 
 ## Sheet schema

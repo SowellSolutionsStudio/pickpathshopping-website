@@ -25,7 +25,7 @@ Set `@` apex **A** records to GitHub Pages' four IPv4 addresses:
 
 Set `www` **CNAME** to `sowellsolutionsstudio.github.io` (not the repository URL). Use **DNS only** in Cloudflare during GitHub Pages HTTPS certificate provisioning. Preserve existing **MX, SPF, DKIM and DMARC** records to avoid breaking `info@pickpathshopping.com`.
 
-After DNS resolves correctly, confirm `pickpathshopping.com` under GitHub repository **Settings → Pages → Custom domain**, then enable **Enforce HTTPS** when the certificate is ready. Verify apex, www redirect, all public pages, assets, and launch signup end to end.
+After DNS resolves correctly, confirm `pickpathshopping.com` under GitHub repository **Settings → Pages → Custom domain**, then enable **Enforce HTTPS** when the certificate is ready. Verify apex, www redirect, all public pages, assets, the live Google Play download link, and the marketing signup end to end.
 
 ### Search indexing
 
@@ -33,4 +33,4 @@ The production pages are indexable. The 404 page deliberately retains `noindex`.
 
 ## Maintenance
 
-Legal pages and the application's in-app legal copy must remain in sync before Google Play submission. Verify feature claims and support details before publishing. Avoid analytics, trackers, or third-party embeds without updating the privacy policy. The launch signup form posts to a Google Apps Script receiver and requires that the private signup sheet and deployed endpoint stay configured.
+Legal pages and the application's in-app legal copy must remain in sync before Google Play submission. Verify feature claims and support details before publishing. Avoid analytics, trackers, or third-party embeds without updating the privacy policy. The general PickPath updates signup posts to the existing Google Apps Script receiver. Its original consent-version contract stays intact. The updated source-only receiver confirmation copy needs a manual Apps Script redeploy, documented in integrations/launch-signups/README.md.
