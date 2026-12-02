@@ -1,4 +1,4 @@
-name: Validate first-party email confirmation
+name: Validate first-party email confirmation (dedicated API subdomain)
 on:
   push:
     branches:
