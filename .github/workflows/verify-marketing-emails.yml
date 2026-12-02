@@ -1,0 +1,20 @@
+name: Verify PickPath consent email lifecycle
+on:
+  push:
+    branches:
+      - feat/verified-marketing-emails
+    paths:
+      - .github/workflows/verify-marketing-emails.yml
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Test double opt-in without live emails
+        run: node --test tests/email-optin.test.mjs
