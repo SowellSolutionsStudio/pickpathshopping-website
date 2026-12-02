@@ -1,0 +1,137 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {readFileSync} from "node:fs";
+import {createHash, randomUUID} from "node:crypto";
+import vm from "node:vm";
+const source=readFileSync(new URL("../integrations/launch-signups/Code.gs",import.meta.url),"utf8");
+const head=["Email","Submitted At UTC","Status","Consent","Consent Version","Consent Text","Website","Last Request UTC"];
+const auditHead=["Submitted At UTC","Email","Action","Consent Version","Consent Text","Website"];
+class Range {
+ constructor(sheet,row,col,h=1,w=1){Object.assign(this,{sheet,row,col,h,w});}
+ getValues(){return Array.from({length:this.h},(_,r)=>Array.from({length:this.w},(_,c)=>this.sheet.rows[this.row+r-1]?.[this.col+c-1]??""));}
+ getValue(){return this.getValues()[0][0];}
+ setValues(data){assert.equal(data.length,this.h);data.forEach((line,r)=>{assert.equal(line.length,this.w);line.forEach((value,c)=>this.sheet.write(this.row+r-1,this.col+c-1,value));});return this;}
+ setValue(value){return this.setValues([[value]]);}
+ clearContent(){return this.setValues(Array.from({length:this.h},()=>Array(this.w).fill("")));}
+ setBackground(){return this;}setFontColor(){return this;}setFontWeight(){return this;}
+}
+class Sheet {
+ constructor(header,rows=[]){this.rows=[header.slice(),...rows.map(row=>row.slice())];this.cols=26;}
+ write(r,c,v){while(this.rows.length<=r)this.rows.push([]);this.rows[r][c]=v;}
+ getRange(...args){return new Range(this,...args);}
+ getLastRow(){for(let i=this.rows.length-1;i>=0;i--)if(this.rows[i].some(x=>x!==""&&x!==undefined))return i+1;return 0;}
+ getMaxColumns(){return this.cols;}
+ insertColumnsAfter(_at,n){this.cols+=n;}
+ appendRow(row){this.rows.push(row.slice());}
+ setFrozenRows(){}setColumnWidth(){}
+}
+function make(count=2){
+ const text="I agree to receive marketing emails from Sowell Solutions LLC (Sowell Solutions Studio) about PickPath Shopping, including launch announcements and occasional product updates. I can unsubscribe at any time using the link in each marketing email.";
+ const old=Array.from({length:count},(_,i)=>["legacy"+(i+1)+"@example.test","2026-11-09T14:51:13Z","Pending email verification","Yes","2026-11-07-v1",text,"https://pickpathshopping.com","2026-11-09T14:51:13Z"]);
+ const subscribers=new Sheet(head,old),audit=new Sheet(auditHead),props=new Map(),sent=[];
+ let quota=100,fail=false;
+ const spreadsheet={getId:()=>"sample-sheet",getName:()=>"PickPath signups",getSheetByName:name=>name==="Launch Signups"?subscribers:name==="Consent Log"?audit:null};
+ const g={
+  SpreadsheetApp:{getActiveSpreadsheet:()=>spreadsheet,openById:id=>{assert.equal(id,"sample-sheet");return spreadsheet;},flush(){}},
+  PropertiesService:{getScriptProperties:()=>({getProperty:k=>props.get(k)||null,setProperty:(k,v)=>props.set(k,v)})},
+  MailApp:{getRemainingDailyQuota:()=>quota,sendEmail:message=>{if(fail)throw Error("simulated failure");sent.push(message);quota--;}},
+  Utilities:{getUuid:randomUUID,computeDigest:(_algo,value)=>[...createHash("sha256").update(value).digest()].map(b=>b>127?b-256:b),DigestAlgorithm:{SHA_256:"SHA_256"},Charset:{UTF_8:"UTF_8"}},
+  LockService:{getScriptLock:()=>({waitLock(){},releaseLock(){}})},
+  HtmlService:{createHtmlOutput:html=>({html,setTitle(name){this.title=name;return this;}})},
+  console:{log(){},error(){}}
+ };
+ vm.runInNewContext(source,g,{filename:"Code.gs"});g.setupPickPathSignups();
+ return {g,subscribers,audit,sent,old,token:mail=>mail.body.match(/[?&]token=([0-9a-f]{64})/)?.[1],
+  signup:email=>g.doPost({parameter:{siteOrigin:"https://pickpathshopping.com",email,marketingConsent:"yes",consentVersion:"2026-11-07-v1",companyWebsite:""}}),
+  post:(action,token)=>g.doPost({parameter:{action,token}}),get:(action,token)=>g.doGet({parameter:{action,token}}),
+  failMail:value=>{fail=value;},setQuota:value=>{quota=value;}
+ };
+}
+test("original rows remain intact and setup adds only I:N",()=>{
+ const f=make();assert.deepEqual(f.subscribers.rows[0].slice(0,8),head);
+ assert.deepEqual(f.subscribers.rows[1].slice(0,8),f.old[0]);
+ assert.equal(f.sent.length,0);assert.equal(f.subscribers.getRange(1,9).getValue(),"Confirmation Token Hash");
+ f.g.setupPickPathSignups();assert.deepEqual(f.subscribers.rows[2].slice(0,8),f.old[1]);
+});
+test("legacy pending subscribers receive one verification invite, not a welcome email",()=>{
+ const f=make();assert.equal(f.g.sendPendingConfirmations(),2);assert.equal(f.g.sendPendingConfirmations(),0);
+ assert.equal(f.sent.length,2);assert.ok(f.sent.every(m=>m.subject.includes("Confirm")));
+ const token=f.token(f.sent[0]);assert.match(token,/^[0-9a-f]{64}$/);
+ assert.equal(f.subscribers.getRange(2,9).getValue(),createHash("sha256").update(token).digest("hex"));
+ const before=f.subscribers.getRange(2,3).getValue();
+ assert.match(f.get("confirm",token).html,/Confirm subscription/);assert.equal(f.subscribers.getRange(2,3).getValue(),before);
+ f.post("confirm",token);assert.equal(f.subscribers.getRange(2,3).getValue(),"Subscribed");
+ assert.ok(f.subscribers.getRange(2,12).getValue());assert.ok(f.subscribers.getRange(2,13).getValue());
+ assert.equal(f.sent.length,3);assert.match(f.sent[2].body,/play.google.com\/store\/apps\/details\?id=com.pickpathshopping.app/);
+ assert.match(f.sent[2].body,/Sowell Solutions LLC/);f.post("confirm",token);assert.equal(f.sent.length,3);
+});
+test("new signup sends confirmation first; unsubscribe needs POST, not GET",()=>{
+ const f=make(0);f.signup("shopper@example.test");
+ assert.equal(f.sent.length,1);assert.equal(f.subscribers.getRange(2,3).getValue(),"Pending email verification");
+ const token=f.token(f.sent[0]);f.post("confirm",token);assert.equal(f.sent.length,2);
+ const unsubscribe=f.token(f.sent[1]);f.get("unsubscribe",unsubscribe);
+ assert.equal(f.subscribers.getRange(2,3).getValue(),"Subscribed");
+ assert.match(f.post("unsubscribe",unsubscribe).html,/unsubscribed/);
+ assert.equal(f.subscribers.getRange(2,3).getValue(),"Unsubscribed");assert.equal(f.g.sendPendingWelcomeEmails(),0);
+});
+test("duplicate pending signup and verified signup do not send duplicate messages",()=>{
+ const f=make(0);f.signup("repeat@example.test");f.signup("repeat@example.test");
+ assert.equal(f.sent.length,1);assert.equal(f.subscribers.getLastRow(),2);
+ f.post("confirm",f.token(f.sent[0]));f.signup("repeat@example.test");
+ assert.equal(f.subscribers.getRange(2,3).getValue(),"Subscribed");assert.equal(f.sent.length,2);
+});
+test("invalid site, consent, honeypot cannot send to arbitrary addresses",()=>{
+ const f=make(0);
+ f.g.doPost({parameter:{siteOrigin:"https://other.example",email:"user@example.test",marketingConsent:"yes",consentVersion:"2026-11-07-v1"}});
+ f.g.doPost({parameter:{siteOrigin:"https://pickpathshopping.com",email:"user@example.test",marketingConsent:"no",consentVersion:"2026-11-07-v1"}});
+ f.g.doPost({parameter:{siteOrigin:"https://pickpathshopping.com",email:"user@example.test",marketingConsent:"yes",consentVersion:"wrong"}});
+ f.g.doPost({parameter:{siteOrigin:"https://pickpathshopping.com",email:"user@example.test",marketingConsent:"yes",consentVersion:"2026-11-07-v1",companyWebsite:"bot"}});
+ assert.equal(f.sent.length,0);assert.equal(f.subscribers.getLastRow(),1);
+});
+test("expired links never subscribe or send marketing",()=>{
+ const f=make(0);f.signup("old@example.test");const token=f.token(f.sent[0]);
+ f.subscribers.getRange(2,10).setValue("2020-01-01T00:00:00.000Z");
+ assert.match(f.post("confirm",token).html,/expired/);
+ assert.equal(f.subscribers.getRange(2,3).getValue(),"Pending email verification");assert.equal(f.sent.length,1);
+});
+test("welcome delivery failure can be retried once without resetting verification",()=>{
+ const f=make(0);f.signup("retry@example.test");const token=f.token(f.sent[0]);
+ f.failMail(true);f.post("confirm",token);f.failMail(false);
+ assert.equal(f.subscribers.getRange(2,3).getValue(),"Subscribed");
+ assert.equal(f.subscribers.getRange(2,13).getValue(),"");
+ assert.equal(f.g.sendPendingWelcomeEmails(),1);assert.equal(f.g.sendPendingWelcomeEmails(),0);
+ assert.equal(f.sent.length,2);
+});
+test("no subscriber information leaks from status page and invalid token",()=>{
+ const f=make();assert.match(f.g.doGet().html,/receiver is ready/);
+ assert.doesNotMatch(f.g.doGet().html,/legacy1@/);
+ assert.match(f.post("confirm","wrong").html,/not valid/);
+ assert.equal(f.subscribers.getRange(2,3).getValue(),"Pending email verification");
+});
+
+test("v2 general newsletter opt-in records its own consent text and still sends verification first",()=>{
+ const f=make(0);
+ f.g.doPost({parameter:{siteOrigin:"https://pickpathshopping.com",email:"newsletter@example.test",
+ marketingConsent:"yes",consentVersion:"2026-12-01-v2",companyWebsite:""}});
+ assert.equal(f.subscribers.getRange(2,5).getValue(),"2026-12-01-v2");
+ assert.match(f.subscribers.getRange(2,6).getValue(),/shopping tips/);
+ assert.equal(f.subscribers.getRange(2,3).getValue(),"Pending email verification");
+ assert.equal(f.sent.length,1);
+});
+test("an unsubscribe followed by explicit new opt-in still requires email confirmation",()=>{
+ const f=make(0);f.signup("return@example.test");
+ f.post("confirm",f.token(f.sent[0]));
+ f.post("unsubscribe",f.token(f.sent[1]));
+ assert.equal(f.subscribers.getRange(2,3).getValue(),"Unsubscribed");
+ f.signup("return@example.test");
+ assert.equal(f.subscribers.getRange(2,3).getValue(),"Pending email verification");
+ assert.equal(f.subscribers.getRange(2,13).getValue(),"");
+ assert.equal(f.sent.length,3);
+});
+test("confirmation and unsubscribe forms target the top window to work in Apps Script HTML iframe",()=>{
+ const f=make(0);f.signup("form@example.test");const token=f.token(f.sent[0]);
+ const page=f.get("confirm",token);
+ assert.match(page.html,/<base target="_top">/);
+ assert.match(page.html,/<form method="POST" target="_top"/);
+ assert.equal(f.subscribers.getRange(2,3).getValue(),"Pending email verification");
+});

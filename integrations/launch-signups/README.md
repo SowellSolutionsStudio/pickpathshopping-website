@@ -1,34 +1,41 @@
-# PickPath news and marketing signups: Google Sheet receiver
+# PickPath double-opt-in newsletter receiver
 
-This integration belongs to **Sowell Solutions LLC** and records voluntary marketing signup requests from the PickPath website.
+This is the source for the **existing** bound Google Apps Script attached to the private PickPath Shopping signup spreadsheet. Committing it to GitHub **does not deploy it** or send emails.
 
-## Initial setup
+## What the upgrade does
 
-1. Open the private PickPath signup Google Sheet you already created.
-2. Select **Extensions → Apps Script**.
-3. Replace the editor's `Code.gs` contents with [Code.gs](./Code.gs) from this folder. Save.
-4. Select the function **setupPickPathSignups**, click **Run**, and approve the Google permissions. Confirm that two private tabs appeared: **Launch Signups** and **Consent Log**.
-5. Select **Deploy → New deployment → Web app**, with **Execute as: Me** and **Who has access: Anyone** (anonymous visitors). Click Deploy and copy the **/exec** URL.
-6. Test the /exec URL in an incognito browser. It should show "PickPath signup receiver is ready."
-7. Send the /exec URL for insertion into the website form. A real end-to-end test must create one pending signup row and one consent audit row.
+- Preserves the existing **Launch Signups** and **Consent Log** tabs and all original columns A:H, including both existing pending signup records.
+- Appends six private columns I:N: confirmation-token SHA-256 hash, token expiration, verification email sent timestamp, verified timestamp, welcome email timestamp, and unsubscribe-token SHA-256 hash. Tokens are generated per address, expire after seven days for verification, and raw tokens are never stored in the spreadsheet.
+- New subscriptions send an email verification link. The link opens a confirmation page; subscribers must click **Confirm subscription** before they become **Subscribed** and receive the welcome email.
+- The welcome email links to PickPath on Google Play and includes the business mailing address and an unsubscribe link. The unsubscribe link also requires an explicit button click, to avoid automated email security scanners changing subscription status just by opening links.
+- A confirmation email may be resent only after 24 hours. The receiver also checks MailApp quota and caps verification messages to 60/day. Google account quotas still apply.
+- Replies go to **info@pickpathshopping.com**, with sender display name **PickPath Shopping**. Actual From address is the Google account that owns the Apps Script deployment, not necessarily info@.
+- Existing v1 consent wording (2026-11-07-v1) remains accepted. The receiver also supports version **2026-12-01-v2** for general marketing news, feature updates, shopping tips and release information. The current live website form **still uses v1** until the backend is activated and tested.
 
-## Important constraints
+## Activate on your existing Google Sheet (do not create a new sheet)
 
-- The spreadsheet itself must **remain private**. Only the Apps Script **web app** is publicly accessible.
-- The endpoint is a **public write service**, not authenticated. It includes basic input validation and a honeypot, but is not a spam-proof, rate-limited subscription service. Review rows for abuse.
-- Site submissions use a normal HTML form POST to the web app and then a dedicated confirmation page. This avoids CORS and cross-origin iframe problems with Apps Script in 2026.
-- The signup checkbox must be **unchecked by default**, required, and must explicitly record agreement. The backend records the fixed consent text and version rather than trusting client-supplied legal wording.
-- **Pending email verification** is not double opt-in. Verify addresses via your eventual email provider's opt-in flow before sending marketing to unverified contacts.
-- Your outgoing marketing mail must identify the sender, include a valid postal mailing address, and include a functioning unsubscribe mechanism. Maintain the Google Sheet status when unsubscribes occur.
-- Update the website Privacy Policy **before enabling the form** to disclose collection of email, consent proof and Google Sheets processing.
-- The website now offers a general PickPath news-and-updates signup. This repository updates the backend confirmation text to match, but the **deployed Google Apps Script continues to use the old confirmation copy until a new version is deployed**. To update it without changing the public form URL, copy this folder's updated `Code.gs` into the existing bound Apps Script project, then select **Deploy → Manage deployments → Edit (pencil) → Version: New version → Deploy**. Do not create a new sheet or change the existing `/exec` URL.
-- The original consent text/version (`2026-11-07-v1`) and `Launch Signups` internal sheet tab are preserved intentionally. They are compatible with the existing deployed endpoint and historical records; do not alter them without coordinating the live form and receiver first.
-- Changes to this file require updating/redeploying the corresponding Apps Script deployment.
+1. Open your private PickPath Google Sheet. Choose **Extensions → Apps Script**.
+2. Replace the existing Code.gs with this repository's entire [Code.gs](./Code.gs) and save.
+3. In the function dropdown choose **setupPickPathSignups** and click **Run**. Approve the Google permissions, including sending email. Check that the original subscriber rows are intact and that columns I through N were added.
+4. Go to **Deploy → Manage deployments**. Select the **existing** Web app, choose **Edit**, select **New version** and click **Deploy**. Keep **Execute as Me** and **Who has access: Anyone**. Reuse the exact existing /exec URL.
+5. **Test with an email address you control** from https://pickpathshopping.com/#download. Open the verification email, click its confirmation button, and check that you receive the welcome email and Google Play link. Test the unsubscribe link and its button, then verify the spreadsheet status shows **Unsubscribed**.
+6. Only after that test passes, select the function **sendPendingConfirmations** in the Apps Script editor and click **Run** once. That sends verification invitations to the original two pending, consented signup addresses. It does not send marketing until those addresses confirm.
+7. If an already verified address does not receive the welcome message due to a sending error or daily quota, manually run **sendPendingWelcomeEmails**. This only sends to rows marked Subscribed without a welcome timestamp.
 
-## Sheet schema
+**Before enabling the welcome email:** confirm that the LLC mailing address coded into Code.gs, **1968 S. Coast Hwy #531, Laguna Beach, CA 92651**, remains the correct business correspondence address. Outgoing marketing email must have a legitimate mailing address and a working unsubscribe mechanism.
 
-**Launch Signups**: Email, Submitted At UTC, Status, Consent, Consent Version, Consent Text, Website, Last Request UTC.
+**Don't prematurely update the website to consent v2:** the currently deployed receiver does not understand v2 yet. After deployment and self-testing we can update the website checkbox and hidden consentVersion together. The original two users keep their historical v1 consent scope.
 
-**Consent Log**: Submitted At UTC, Email, Action, Consent Version, Consent Text, Website.
+## Design and privacy safeguards
 
-Neither sheet should be made public or embedded on the website.
+- Public GET endpoints and email-client link previews **never** change subscribers. Confirmation/unsubscribe requires explicit POST.
+- Verification tokens are stored as hashes, are single-use, and expire after 7 days. Unsubscribe tokens can be used until canceled or replaced.
+- Email sending is performed inside the Apps Script project with **MailApp**, under the existing deployment owner's Google permissions.
+- Subscriber emails and tokens must never be added to the public GitHub repository.
+- The endpoint remains an internet-accessible signup form. The siteOrigin field is not a cryptographic authentication method; daily caps, honeypot and per-address rate limits are abuse mitigation, not a guarantee of protection.
+- Pending email verification is not proof of permission to send marketing. Only Subscribed rows with verified timestamps are eligible for welcome emails.
+- Use Google Apps Script Executions logs and the subscriber/audit sheets to investigate failed sends; never publish those records.
+
+## Automated tests
+
+Run **node --test tests/email-optin.test.mjs** using Node.js 24. These tests use only in-memory simulated spreadsheets and fake MailApp calls. They do not contact Google, send real email, or change the live sheet.
