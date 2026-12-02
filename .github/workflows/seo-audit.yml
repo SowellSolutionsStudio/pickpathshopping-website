@@ -1,0 +1,23 @@
+name: Validate PickPath Google-focused SEO release
+on:
+  push:
+    branches:
+      - feat/seo-search-discovery-dec2026
+permissions:
+  contents: read
+jobs:
+  static-audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Validate SEO, sitemap, internal links and email regressions
+        run: node --test tests/*.test.mjs
+      - name: Check script syntax
+        run: |
+          for file in scripts/*.js; do node --check "$file"; done
+          node --check cloudflare/subscription-worker.mjs
+          node --check < integrations/launch-signups/Code.gs
