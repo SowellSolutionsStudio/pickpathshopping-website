@@ -27,7 +27,7 @@
     status.textContent = "Securing your request…";
 
     try {
-      const response = await fetch("/api/subscription-action", {
+      const response = await fetch("https://api.pickpathshopping.com/api/subscription-action", {
         method: "POST",
         headers: {"Content-Type": "application/json"},
         cache: "no-store",
