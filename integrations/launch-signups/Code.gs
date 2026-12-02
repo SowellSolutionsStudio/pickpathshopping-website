@@ -20,6 +20,12 @@ const PICKPATH = Object.freeze({
     '(Sowell Solutions Studio) about PickPath Shopping, including launch ' +
     'announcements and occasional product updates. I can unsubscribe at ' +
     'any time using the link in each marketing email.',
+  newsConsentVersion: '2026-12-01-v2',
+  newsConsentText:
+    'I agree to receive occasional marketing emails from Sowell Solutions LLC ' +
+    '(Sowell Solutions Studio) about PickPath Shopping, including product news, ' +
+    'new features, shopping tips, and Android/iPhone release updates. ' +
+    'I can unsubscribe at any time using the link in each marketing email.',
   headings: [
     'Email', 'Submitted At UTC', 'Status', 'Consent', 'Consent Version',
     'Consent Text', 'Website', 'Last Request UTC'
@@ -97,7 +103,8 @@ function receiveSignup_(p) {
   }
   const email = String(p.email || '').trim().toLowerCase();
   const version = String(p.consentVersion || '');
-  if (String(p.marketingConsent || '') !== 'yes' || version !== PICKPATH.consentVersion) {
+  const consentText = consentTextForVersion_(version);
+  if (String(p.marketingConsent || '') !== 'yes' || !consentText) {
     return resultPage_(false, 'Please agree to receive PickPath updates before signing up.', returnUrl, true);
   }
   if (!validEmail_(email)) {
@@ -113,7 +120,7 @@ function receiveSignup_(p) {
     let alreadySubscribed = false;
     if (row < 0) {
       sheet.appendRow([email, now, 'Pending email verification', 'Yes',
-        PICKPATH.consentVersion, PICKPATH.consentText, site, now]);
+        version, consentText, site, now]);
       row = sheet.getLastRow();
     } else {
       alreadySubscribed = String(sheet.getRange(row, 3).getValue()) === 'Subscribed';
@@ -121,8 +128,8 @@ function receiveSignup_(p) {
         // A deliberate new opt-in after unsubscribing requires fresh verification.
         const wasUnsubscribed = String(sheet.getRange(row, 3).getValue()) === 'Unsubscribed';
         sheet.getRange(row, 3, 1, 6).setValues([[
-          'Pending email verification', 'Yes', PICKPATH.consentVersion,
-          PICKPATH.consentText, site, now
+          'Pending email verification', 'Yes', version,
+          consentText, site, now
         ]]);
         if (wasUnsubscribed) sheet.getRange(row, 9, 1, 6).clearContent();
       } else {
@@ -397,7 +404,7 @@ function actionForm_(action, token) {
   const isConfirm = action === 'confirm';
   const button = isConfirm ? 'Confirm subscription' : 'Unsubscribe';
   const title = isConfirm ? 'Confirm your email' : 'Unsubscribe from PickPath emails';
-  const form = '<form method="POST" action="' + PICKPATH.webAppUrl + '">' +
+  const form = '<form method="POST" target="_top" action="' + PICKPATH.webAppUrl + '">' +
     '<input type="hidden" name="action" value="' + action + '">' +
     '<input type="hidden" name="token" value="' + token + '">' +
     '<button type="submit">' + button + '</button></form>';
@@ -410,7 +417,7 @@ function actionForm_(action, token) {
 function htmlPage_(pageTitle, heading, message, actionHtml, success) {
   const safeTitle = escapeHtml_(pageTitle);
   const html = '<!doctype html><html lang="en"><head><meta charset="UTF-8">' +
-    '<meta name="viewport" content="width=device-width,initial-scale=1">' +
+    '<meta name="viewport" content="width=device-width,initial-scale=1"><base target="_top">' +
     '<meta name="referrer" content="no-referrer"><title>' + safeTitle + '</title>' +
     '<style>body{font:17px system-ui,sans-serif;background:#f3f8ec;color:#173d30;margin:0;' +
     'min-height:100vh;display:grid;place-items:center}main{max-width:520px;margin:18px;' +
@@ -435,6 +442,12 @@ function emailFrame_(heading, text, button, url, footerHtml) {
     'border-radius:12px;padding:15px 20px;text-decoration:none;font-weight:700">' +
     escapeHtml_(button) + '</a></p><p style="color:#5c7368;font-size:13px;line-height:1.6">' +
     footerHtml + '</p></div></div>';
+}
+
+function consentTextForVersion_(version) {
+  if (version === PICKPATH.consentVersion) return PICKPATH.consentText;
+  if (version === PICKPATH.newsConsentVersion) return PICKPATH.newsConsentText;
+  return null;
 }
 
 function validEmail_(email) {
