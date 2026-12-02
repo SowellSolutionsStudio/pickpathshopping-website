@@ -56,7 +56,8 @@ const PICKPATH = Object.freeze({
   extraHeadings: [
     'Confirmation Token Hash', 'Confirmation Expires UTC',
     'Confirmation Sent UTC', 'Verified At UTC',
-    'Welcome Sent UTC', 'Unsubscribe Token Hash'
+    'Welcome Sent UTC', 'Unsubscribe Token Hash',
+    'Persistent Unsubscribe Token Hash'
   ],
   tokenLifetimeMs: 7 * 24 * 60 * 60 * 1000,
   resendIntervalMs: 24 * 60 * 60 * 1000,
@@ -65,7 +66,8 @@ const PICKPATH = Object.freeze({
 
 /**
  * One-time/upgrade setup. Preserve the original eight subscriber columns and
- * six Consent Log columns. All new private data is appended to I:N.
+ * six Consent Log columns. All private verification data uses I:O.
+ * Column N holds legacy unsubscribe links; O holds persistent unsubscribe links.
  * Does NOT send any email automatically to previous signups.
  */
 function setupPickPathSignups() {
@@ -74,6 +76,7 @@ function setupPickPathSignups() {
   const signup = ensureSheet_(spreadsheet, PICKPATH.signupTab, PICKPATH.headings);
   ensureSheet_(spreadsheet, PICKPATH.auditTab, PICKPATH.auditHeadings);
   ensureSignupColumns_(signup);
+  getOrCreateUnsubscribeSecret_();
   PropertiesService.getScriptProperties().setProperty('PICKPATH_SPREADSHEET_ID', spreadsheet.getId());
   console.log('PASS: existing subscriber rows preserved and verification columns I:N available.');
 }
@@ -138,7 +141,7 @@ function receiveSignup_(p) {
           'Pending email verification', 'Yes', version,
           consentText, site, now
         ]]);
-        if (wasUnsubscribed) sheet.getRange(row, 9, 1, 6).clearContent();
+        if (wasUnsubscribed) sheet.getRange(row, 9, 1, 7).clearContent();
       } else {
         sheet.getRange(row, 8).setValue(now);
       }
@@ -234,9 +237,9 @@ function sendConfirmation_(tables, row, now) {
   const url = PICKPATH.confirmPageUrl + '?token=' + token;
   // Give even unverified recipients a way to stop these emails.
   // GET only opens the unsubscribe form; the user must explicitly POST to unsubscribe.
-  const unsubscribeToken = makeToken_();
+  const unsubscribeToken = persistentUnsubscribeToken_(email);
   const unsubscribeUrl = PICKPATH.unsubscribePageUrl + '?token=' + unsubscribeToken;
-  sheet.getRange(row, 14).setValue(tokenHash_(unsubscribeToken));
+  sheet.getRange(row, 15).setValue(tokenHash_(unsubscribeToken));
   SpreadsheetApp.flush();
   sendPickPathEmail_(
     email,
@@ -284,16 +287,26 @@ function processTokenAction_(action, token, websiteMode) {
   lock.waitLock(20000);
   try {
     const tables = tables_();
-    const column = action === 'confirm' ? 9 : 14;
-    const row = findByColumn_(tables.sheet, column, tokenHash_(token));
+    const hash = tokenHash_(token);
+    // N preserves unsubscribe links from already-sent emails. O contains the
+    // durable token shared by verification and welcome emails going forward.
+    const row = action === 'confirm'
+      ? findByColumn_(tables.sheet, 9, hash)
+      : (findByColumn_(tables.sheet, 14, hash) >= 0
+          ? findByColumn_(tables.sheet, 14, hash)
+          : findByColumn_(tables.sheet, 15, hash));
     if (row < 0) {
-      return respond(false, 'Link unavailable',
-        'This link has expired or was already used. You can subscribe again on our website.',
-        'used_or_missing');
+      return action === 'unsubscribe'
+        ? respond(false, 'Unable to verify this unsubscribe link',
+            'This unsubscribe link is no longer recognized. Please email info@pickpathshopping.com and we will stop marketing messages for your address.',
+            'used_or_missing')
+        : respond(false, 'Link unavailable',
+            'This confirmation link has expired or was already used. You can subscribe again on our website.',
+            'used_or_missing');
     }
     if (action === 'unsubscribe') {
       tables.sheet.getRange(row, 3).setValue('Unsubscribed');
-      tables.sheet.getRange(row, 14).clearContent();
+      tables.sheet.getRange(row, 14, 1, 2).clearContent();
       tables.sheet.getRange(row, 9, 1, 2).clearContent();
       audit_(tables.audit, tables.sheet, row, 'Unsubscribed', new Date().toISOString());
       SpreadsheetApp.flush();
@@ -343,9 +356,9 @@ function sendWelcome_(tables, row) {
   const email = String(sheet.getRange(row, 1).getValue()).trim().toLowerCase();
   if (!validEmail_(email)) return false;
   requireMailQuota_(0);
-  const token = makeToken_();
+  const token = persistentUnsubscribeToken_(email);
   const url = PICKPATH.unsubscribePageUrl + '?token=' + token;
-  sheet.getRange(row, 14).setValue(tokenHash_(token));
+  sheet.getRange(row, 15).setValue(tokenHash_(token));
   SpreadsheetApp.flush();
   sendPickPathEmail_(
     email,
@@ -398,9 +411,15 @@ function ensureSignupColumns_(sheet) {
     range.setValues([PICKPATH.extraHeadings]);
     return;
   }
-  if (actual.some((v, i) => v !== PICKPATH.extraHeadings[i])) {
+  // Safe in-place upgrade from the original six headers I:N.
+  // Never replace or reinterpret legacy columns or their subscriber values.
+  if (actual.slice(0, 6).some((v, i) => v !== PICKPATH.extraHeadings[i])) {
     throw new Error('Verification columns I:N contain unexpected data; nothing overwritten.');
   }
+  if (actual[6] && actual[6] !== PICKPATH.extraHeadings[6]) {
+    throw new Error('Column O contains unexpected data; nothing overwritten.');
+  }
+  if (!actual[6]) sheet.getRange(1, 15).setValue(PICKPATH.extraHeadings[6]);
 }
 
 function findByColumn_(sheet, col, target) {
@@ -422,6 +441,25 @@ function makeToken_() {
   return (Utilities.getUuid() + Utilities.getUuid()).replace(/-/g, '').toLowerCase();
 }
 function validToken_(token) { return /^[0-9a-f]{64}$/.test(token); }
+/**
+ * All newly sent messages for one address contain the same unsubscribe token.
+ * Derive it from a private, random script property (never store it in GitHub).
+ * Existing one-off tokens in column N remain accepted until used.
+ */
+function getOrCreateUnsubscribeSecret_() {
+  const props = PropertiesService.getScriptProperties();
+  let secret = props.getProperty('PICKPATH_UNSUBSCRIBE_SECRET_V1');
+  if (!secret) {
+    secret = makeToken_();
+    props.setProperty('PICKPATH_UNSUBSCRIBE_SECRET_V1', secret);
+  }
+  return secret;
+}
+function persistentUnsubscribeToken_(email) {
+  const digest = Utilities.computeHmacSha256Signature(
+    String(email).trim().toLowerCase(), getOrCreateUnsubscribeSecret_());
+  return digest.map(b => ('0' + (b & 255).toString(16)).slice(-2)).join('');
+}
 function tokenHash_(token) {
   return Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, token, Utilities.Charset.UTF_8)
     .map(b => ('0' + (b & 255).toString(16)).slice(-2)).join('');

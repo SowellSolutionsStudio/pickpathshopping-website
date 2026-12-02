@@ -5,12 +5,28 @@ This is the source for the **existing** bound Google Apps Script attached to the
 ## What the upgrade does
 
 - Preserves the existing **Launch Signups** and **Consent Log** tabs and all original columns A:H, including both existing pending signup records.
-- Appends six private columns I:N: confirmation-token SHA-256 hash, token expiration, verification email sent timestamp, verified timestamp, welcome email timestamp, and unsubscribe-token SHA-256 hash. Tokens are generated per address, expire after seven days for verification, and raw tokens are never stored in the spreadsheet.
+- Preserves the existing six private columns I:N and adds one new persistent unsubscribe-hash column O. Original fields include: confirmation-token SHA-256 hash, token expiration, verification email sent timestamp, verified timestamp, welcome email timestamp, and unsubscribe-token SHA-256 hash. Tokens are generated per address, expire after seven days for verification, and raw tokens are never stored in the spreadsheet.
 - New subscriptions send an email verification link. The link opens a confirmation page; subscribers must click **Confirm subscription** before they become **Subscribed** and receive the welcome email.
 - The welcome email links to PickPath on Google Play and includes the business mailing address and an unsubscribe link. The unsubscribe link also requires an explicit button click, to avoid automated email security scanners changing subscription status just by opening links.
 - A confirmation email may be resent only after 24 hours. The receiver also checks MailApp quota and caps verification messages to 60/day. Google account quotas still apply.
 - Replies go to **info@pickpathshopping.com**, with sender display name **PickPath Shopping**. Actual From address is the Google account that owns the Apps Script deployment, not necessarily info@.
 - Existing v1 consent wording (2026-11-07-v1) remains accepted. The receiver also supports version **2026-12-01-v2** for general marketing news, feature updates, shopping tips and release information. The current live website form **still uses v1** until the backend is activated and tested.
+
+## Persistent unsubscribe links (December 2026 fix)
+
+Previous behavior replaced the verification email's unsubscribe token when the welcome email was sent. As a result, clicking the earlier email's unsubscribe link after confirming could show an invalid-link error. **This was a real bug.**
+
+The receiver now generates a stable, unpredictable unsubscribe token per email address using a secret HMAC key stored only in Apps Script Script Properties. Both verification and welcome emails use the same link. The private spreadsheet receives one new header: **column O: Persistent Unsubscribe Token Hash**. Raw unsubscribe tokens and the HMAC key are never stored in the sheet or GitHub.
+
+**Column N remains untouched for legacy messages**, so previously issued welcome-email unsubscribe links continue working. Both N and O are accepted. A successful unsubscribe clears both hashes and immediately marks the row `Unsubscribed`. Previously overwritten unsubscribe links cannot be reconstructed, but every newly generated link remains functional after confirmation.
+
+### Upgrade instructions
+
+1. Replace the **entire** existing bound `Code.gs` with the new version from GitHub, then **Save**.
+2. Select **setupPickPathSignups** and click **Run**. This is idempotent, preserves A:N and historical consent logs, creates the HMAC secret in private Script Properties and adds column O. Do not manually edit the hashes or subscriber statuses.
+3. Update the **existing Web app deployment** via Deploy → Manage deployments → Edit → New version → Deploy. Keep the same `/exec` URL.
+4. Test with a **new address you control**. Confirm the email, then use the **unsubscribe link in the original verification email** after receiving the welcome email. It must still work. Column C should become `Unsubscribed`, and the Consent Log should have an Unsubscribed entry.
+5. For any already-issued unsub link reporting an error, try the link from the most recent welcome email. If it also fails, use `info@pickpathshopping.com` for manual opt-out. Do not invite the two pending original subscribers until we verify this fix and DMARC.
 
 ## Branded sender and email template (December 2026)
 

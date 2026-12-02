@@ -1,8 +1,8 @@
-name: Validate first-party email confirmation (dedicated API subdomain)
+name: Validate PickPath persistent unsubscribe links
 on:
   push:
     branches:
-      - feat/first-party-email-verification
+      - fix/persistent-unsubscribe-links
     paths:
       - .github/workflows/test-first-party-email.yml
 permissions:

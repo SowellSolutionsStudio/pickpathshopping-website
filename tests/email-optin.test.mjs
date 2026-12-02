@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {readFileSync} from "node:fs";
-import {createHash, randomUUID} from "node:crypto";
+import {createHash, createHmac, randomUUID} from "node:crypto";
 import vm from "node:vm";
 const source=readFileSync(new URL("../integrations/launch-signups/Code.gs",import.meta.url),"utf8");
 const head=["Email","Submitted At UTC","Status","Consent","Consent Version","Consent Text","Website","Last Request UTC"];
@@ -37,7 +37,7 @@ function make(count=2){
   MailApp:{getRemainingDailyQuota:()=>quota},
   GmailApp:{getAliases:()=>aliases,sendEmail:(to,subject,body,options)=>{if(fail)throw Error("simulated failure");sent.push({to,subject,body,...options});quota--;}},
   Session:{getEffectiveUser:()=>({getEmail:()=>primary})},
-  Utilities:{getUuid:randomUUID,computeDigest:(_algo,value)=>[...createHash("sha256").update(value).digest()].map(b=>b>127?b-256:b),DigestAlgorithm:{SHA_256:"SHA_256"},Charset:{UTF_8:"UTF_8"}},
+  Utilities:{getUuid:randomUUID,computeDigest:(_algo,value)=>[...createHash("sha256").update(value).digest()].map(b=>b>127?b-256:b),computeHmacSha256Signature:(value,key)=>[...createHmac("sha256",key).update(value).digest()].map(b=>b>127?b-256:b),DigestAlgorithm:{SHA_256:"SHA_256"},Charset:{UTF_8:"UTF_8"}},
   LockService:{getScriptLock:()=>({waitLock(){},releaseLock(){}})},
   HtmlService:{createHtmlOutput:html=>({html,setTitle(name){this.title=name;return this;}})},
   ContentService:{MimeType:{JSON:"application/json"},createTextOutput:text=>({text,setMimeType(type){this.mimeType=type;return this;}})},
@@ -256,4 +256,63 @@ test("first-party JSON marks a confirmed email as successful even if welcome ema
  assert.equal(data.ok,true);assert.equal(data.code,"welcome_pending");
  assert.equal(f.subscribers.getRange(2,3).getValue(),"Subscribed");
  assert.equal(f.sent.length,1);
+});
+
+test("every unsubscribe link stays valid after verification and welcome",()=>{
+ const f=make(0);
+ f.signup("persistent@example.test");
+ const verification=f.sent[0];
+ const confirmation=f.token(verification);
+ const before=verification.body.match(/\/unsubscribe\/\?token=([0-9a-f]{64})/)?.[1];
+ assert.match(before,/^[0-9a-f]{64}$/);
+ assert.equal(f.subscribers.getRange(2,15).getValue(),createHash("sha256").update(before).digest("hex"));
+ f.post("confirm",confirmation);
+ assert.equal(f.subscribers.getRange(2,3).getValue(),"Subscribed");
+ assert.equal(f.sent.length,2);
+ const after=f.sent[1].body.match(/\/unsubscribe\/\?token=([0-9a-f]{64})/)?.[1];
+ assert.equal(before,after,"confirmation and welcome must use the same stable unsubscribe token");
+ assert.equal(f.subscribers.getRange(2,15).getValue(),createHash("sha256").update(before).digest("hex"));
+ const cancelled=f.g.doPost({parameter:{action:"unsubscribe",token:before,channel:"website"}});
+ assert.equal(JSON.parse(cancelled.text).code,"unsubscribed");
+ assert.equal(f.subscribers.getRange(2,3).getValue(),"Unsubscribed");
+ assert.equal(f.subscribers.getRange(2,15).getValue(),"");
+ assert.equal(f.subscribers.getRange(2,14).getValue(),"");
+});
+
+test("previously issued legacy unsubscribe links in column N survive welcome token creation",()=>{
+ const f=make(0);
+ f.signup("legacy-link@example.test");
+ const verify=f.token(f.sent[0]);
+ const legacy="b".repeat(64);
+ const legacyHash=createHash("sha256").update(legacy).digest("hex");
+ f.subscribers.getRange(2,14).setValue(legacyHash);
+ f.post("confirm",verify);
+ assert.equal(f.subscribers.getRange(2,14).getValue(),legacyHash);
+ assert.equal(f.subscribers.getRange(2,3).getValue(),"Subscribed");
+ const cancelled=f.g.doPost({parameter:{action:"unsubscribe",token:legacy,channel:"website"}});
+ assert.equal(JSON.parse(cancelled.text).code,"unsubscribed");
+ assert.equal(f.subscribers.getRange(2,3).getValue(),"Unsubscribed");
+});
+
+test("setup safely upgrades an existing I:N header without resetting any subscriber values",()=>{
+ const f=make();
+ const rowBefore=f.subscribers.rows[1].slice();
+ f.subscribers.rows[0].length=14; // Pretend deployed version lacked new column O.
+ f.subscribers.getRange(2,14).setValue("abc123");
+ f.g.setupPickPathSignups();
+ assert.equal(f.subscribers.getRange(1,15).getValue(),"Persistent Unsubscribe Token Hash");
+ assert.deepEqual(f.subscribers.rows[1].slice(0,8),rowBefore.slice(0,8));
+ assert.equal(f.subscribers.getRange(2,14).getValue(),"abc123");
+ f.g.setupPickPathSignups();
+ assert.equal(f.subscribers.getRange(2,14).getValue(),"abc123");
+});
+
+test("unrecognized unsubscribe links display actionable support instructions",()=>{
+ const f=make(0);
+ const result=f.g.doPost({parameter:{action:"unsubscribe",token:"f".repeat(64),channel:"website"}});
+ const data=JSON.parse(result.text);
+ assert.equal(data.ok,false);
+ assert.equal(data.code,"used_or_missing");
+ assert.match(data.message,/info@pickpathshopping\.com/);
+ assert.doesNotMatch(data.message,/subscribe again on our website/);
 });
