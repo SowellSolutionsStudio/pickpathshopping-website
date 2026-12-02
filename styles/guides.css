@@ -54,3 +54,9 @@
 .guide-hub-cta h3{font-size:1.7rem}
 @media(max-width:900px){.guide-cards--hub{grid-template-columns:repeat(2,minmax(0,1fr))}.guide-layout{grid-template-columns:minmax(0,1fr)}.guide-sidebar{position:static;display:grid;grid-template-columns:1fr 1fr;gap:25px}.guide-hero-visual img{width:min(100%,200px)}}
 @media(max-width:650px){.guides-site .guide-hero-grid,.guide-clarity-grid{grid-template-columns:1fr}.guide-hero-visual{display:none}.guide-cards,.guide-cards--hub{grid-template-columns:1fr}.guide-hub-intro{display:block}.guide-sidebar{display:block}.guide-hero h1,.guide-hub-hero h1{font-size:clamp(2.3rem,9vw,3.6rem)}}
+
+/* Homepage guide discovery links, separate from first-party email confirmation. */
+.home-guides .guide-hub-intro{align-items:center}
+.home-guides .guide-card{min-height:230px}
+.home-guides-all{margin:30px 0 0;text-align:right;font-weight:800}
+.home-guides-all a{text-underline-offset:4px}
