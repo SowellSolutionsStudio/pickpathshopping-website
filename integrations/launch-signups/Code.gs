@@ -44,6 +44,11 @@ const PICKPATH = Object.freeze({
   webAppUrl: 'https://script.google.com/macros/s/AKfycbwe_TGmwyWOcVIMUKmUR5383a-vbyUsf3jMcmv1ejSH3upw9HkjxZfm3RiAGZ_0wnws/exec',
   playUrl: 'https://play.google.com/store/apps/details?id=com.pickpathshopping.app',
   supportEmail: 'info@pickpathshopping.com',
+  senderEmail: 'marketing@pickpathshopping.com',
+  logoUrl: 'https://pickpathshopping.com/assets/brand.png',
+  privacyUrl: 'https://pickpathshopping.com/privacy/',
+  termsUrl: 'https://pickpathshopping.com/terms/',
+  supportUrl: 'https://pickpathshopping.com/support/',
   // Verify this LLC business mailing address before activating welcome mail.
   businessAddress: 'Sowell Solutions LLC, 1968 S. Coast Hwy #531, Laguna Beach, CA 92651',
   extraHeadings: [
@@ -225,17 +230,29 @@ function sendConfirmation_(tables, row, now) {
   sheet.getRange(row, 9, 1, 2).setValues([[tokenHash_(token), expires]]);
   SpreadsheetApp.flush();
   const url = PICKPATH.webAppUrl + '?action=confirm&token=' + token;
-  MailApp.sendEmail({
-    to: email, name: 'PickPath Shopping', replyTo: PICKPATH.supportEmail,
-    subject: 'Confirm your PickPath Shopping updates',
-    body: 'You requested PickPath Shopping news and product updates.\n\n' +
+  // Give even unverified recipients a way to stop these emails.
+  // GET only opens the unsubscribe form; the user must explicitly POST to unsubscribe.
+  const unsubscribeToken = makeToken_();
+  const unsubscribeUrl = PICKPATH.webAppUrl + '?action=unsubscribe&token=' + unsubscribeToken;
+  sheet.getRange(row, 14).setValue(tokenHash_(unsubscribeToken));
+  SpreadsheetApp.flush();
+  sendPickPathEmail_(
+    email,
+    'Confirm your PickPath Shopping updates',
+    'You requested PickPath Shopping news and product updates.\n\n' +
       'Open this link and press Confirm Subscription to verify your email:\n' + url +
-      '\n\nIf this was not you, ignore this message.\nPickPath Shopping / Sowell Solutions LLC',
-    htmlBody: emailFrame_('Confirm your email',
-      'You requested PickPath Shopping news and updates. Confirm that this is your email before we send you anything else.',
-      'Confirm subscription', url,
-      'If you did not request these updates, you can safely ignore this message.')
-  });
+      '\n\nIf this was not you, do not confirm. You can stop further requests below.' +
+      emailTextFooter_(unsubscribeUrl),
+    emailFrame_(
+      'One quick step.',
+      'Confirm your email to receive occasional PickPath updates, shopping tips, and new feature news.',
+      'Confirm my email',
+      url,
+      'Did not request these updates? You can ignore this message or use the link below to stop future emails.',
+      unsubscribeUrl,
+      'CONFIRM YOUR EMAIL'
+    )
+  );
   sheet.getRange(row, 11).setValue(now);
   props.setProperty(dailyProperty, String(todayCount + 1));
   audit_(tables.audit, sheet, row, 'Verification email sent', now);
@@ -314,22 +331,24 @@ function sendWelcome_(tables, row) {
   const url = PICKPATH.webAppUrl + '?action=unsubscribe&token=' + token;
   sheet.getRange(row, 14).setValue(tokenHash_(token));
   SpreadsheetApp.flush();
-  const footer = '\n\nSowell Solutions LLC\n' + PICKPATH.businessAddress +
-    '\nUnsubscribe: ' + url;
-  MailApp.sendEmail({
-    to: email, name: 'PickPath Shopping', replyTo: PICKPATH.supportEmail,
-    subject: 'Welcome to PickPath Shopping! 🛒',
-    body: 'Welcome to PickPath Shopping!\n\n' +
-      'Your email is confirmed. PickPath helps you build grocery lists, learn your stores, and shop with less backtracking.' +
+  sendPickPathEmail_(
+    email,
+    'Welcome to PickPath Shopping! 🛒',
+    'Welcome to PickPath Shopping!\n\n' +
+      'Your email is confirmed. PickPath helps you build grocery lists, learn your favorite stores, and shop with less backtracking.' +
       '\n\nGet PickPath free for Android:\n' + PICKPATH.playUrl +
-      '\n\nMore app news and tips to come. Reply to this email with feedback anytime.' + footer,
-    htmlBody: emailFrame_('Welcome to PickPath!',
-      'Thanks for joining us. PickPath learns the stores you already shop and helps you spend less time wandering.',
-      'Get PickPath on Google Play', PICKPATH.playUrl,
-      'Expect occasional product news, feature updates and shopping tips.<br>' +
-      'Sowell Solutions LLC · ' + escapeHtml_(PICKPATH.businessAddress) +
-      '<br><a href="' + url + '">Unsubscribe from PickPath emails</a>')
-  });
+      '\n\nThanks for joining us. We will share product news, shopping tips, and future release updates.' +
+      emailTextFooter_(url),
+    emailFrame_(
+      'Welcome to PickPath!',
+      'You are officially on the list. PickPath helps you spend less time wandering the grocery store and more time getting on with your day. Android is available now, and our iPhone version is on the way.',
+      'Get PickPath on Google Play',
+      PICKPATH.playUrl,
+      'Expect occasional feature updates, shopping tips, and PickPath news. No noisy inbox surprises.',
+      url,
+      'YOU ARE ALL SET'
+    )
+  );
   const now = new Date().toISOString();
   sheet.getRange(row, 13).setValue(now);
   audit_(tables.audit, sheet, row, 'Welcome email sent', now);
@@ -432,16 +451,102 @@ function htmlPage_(pageTitle, heading, message, actionHtml, success) {
   return HtmlService.createHtmlOutput(html).setTitle(safeTitle);
 }
 
-function emailFrame_(heading, text, button, url, footerHtml) {
-  return '<div style="background:#f4f8eb;padding:32px 16px;font-family:Arial,sans-serif">' +
-    '<div style="max-width:560px;margin:auto;background:#fffefa;border-radius:22px;padding:32px;' +
-    'color:#153b32"><p style="color:#005a3e;font-weight:800;font-size:20px">PickPath Shopping</p>' +
-    '<h1 style="font-size:30px;line-height:1.2">' + escapeHtml_(heading) + '</h1>' +
-    '<p style="font-size:16px;line-height:1.6">' + escapeHtml_(text) + '</p>' +
-    '<p><a href="' + url + '" style="display:inline-block;background:#f65742;color:#fff;' +
-    'border-radius:12px;padding:15px 20px;text-decoration:none;font-weight:700">' +
-    escapeHtml_(button) + '</a></p><p style="color:#5c7368;font-size:13px;line-height:1.6">' +
-    footerHtml + '</p></div></div>';
+/**
+ * Check sender identity before deploying the new version.
+ * Apps Script executes as the owner of the existing Web app; GmailApp may only
+ * set a From value when that address is the owner's verified send-as alias.
+ * If marketing@ is already the primary account, omit GmailApp's "from" option.
+ */
+function checkPickPathSender() {
+  const sender = marketingSenderOptions_();
+  console.log('PASS: PickPath outgoing email identity is ' + PICKPATH.senderEmail +
+    (sender.from ? ' (verified send-as alias)' : ' (primary account)'));
+  return true;
+}
+
+function marketingSenderOptions_() {
+  const email = PICKPATH.senderEmail.toLowerCase();
+  const primary = String(Session.getEffectiveUser().getEmail() || '').toLowerCase();
+  if (primary === email) return {};
+  const aliases = GmailApp.getAliases().map(alias => alias.toLowerCase());
+  if (!aliases.includes(email)) {
+    throw new Error('marketing@pickpathshopping.com is not an available verified ' +
+      'Gmail send-as alias for this Apps Script owner. Add/verify it in Gmail ' +
+      'Settings > Accounts and Import > Send mail as, then run checkPickPathSender.');
+  }
+  return {from: PICKPATH.senderEmail};
+}
+
+function sendPickPathEmail_(email, subject, textBody, htmlBody) {
+  const sender = marketingSenderOptions_(); // Fail closed; never fall back to personal From.
+  GmailApp.sendEmail(email, subject, textBody, {
+    name: 'PickPath Shopping',
+    replyTo: PICKPATH.senderEmail,
+    htmlBody: htmlBody,
+    ...sender
+  });
+}
+
+function emailTextFooter_(unsubscribeUrl) {
+  return '\n\nPickPath Shopping: ' + PICKPATH.liveReturn +
+    '\nPrivacy Policy: ' + PICKPATH.privacyUrl +
+    '\nTerms of Service: ' + PICKPATH.termsUrl +
+    '\nHelp and support: ' + PICKPATH.supportUrl +
+    '\nStop PickPath emails: ' + unsubscribeUrl +
+    '\n\n' + PICKPATH.businessAddress;
+}
+
+/** Email-client-friendly table layout with accessible image fallback and real brand links. */
+function emailFrame_(heading, message, button, actionUrl, note, unsubscribeUrl, eyebrow) {
+  const top = '<!doctype html><html lang="en"><head>' +
+    '<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">' +
+    '<meta name="color-scheme" content="light"></head><body style="margin:0;padding:0;">';
+  const main = '<table role="presentation" cellspacing="0" cellpadding="0" border="0" width="100%" ' +
+    'style="background:#f3f7ee;font-family:Arial,Helvetica,sans-serif;">' +
+    '<tr><td align="center" style="padding:36px 14px 42px">' +
+    '<table role="presentation" cellspacing="0" cellpadding="0" border="0" width="100%" ' +
+    'style="max-width:560px;border-collapse:separate;background:#fffefa;' +
+    'border:1px solid #e0e9dd;border-radius:24px;overflow:hidden;">' +
+    '<tr><td style="background:#005a3e;padding:26px 32px;">' +
+    '<a href="' + PICKPATH.liveReturn + '" style="text-decoration:none;color:white;">' +
+    '<img src="' + PICKPATH.logoUrl + '" alt="PickPath Shopping" width="52" height="52" ' +
+    'style="display:inline-block;vertical-align:middle;border:0;border-radius:14px;' +
+    'background:#ffffff;margin-right:12px;">' +
+    '<span style="font-size:22px;line-height:52px;font-weight:800;color:#ffffff;' +
+    'vertical-align:middle;">PickPath Shopping</span></a></td></tr>' +
+    '<tr><td style="padding:36px 32px 27px;">' +
+    '<p style="margin:0 0 13px;color:#dc5944;font-size:11px;font-weight:800;' +
+    'letter-spacing:2px;">' + escapeHtml_(eyebrow) + '</p>' +
+    '<h1 style="font-size:33px;line-height:1.13;letter-spacing:-.8px;' +
+    'margin:0 0 19px;color:#153b32;">' + escapeHtml_(heading) + '</h1>' +
+    '<p style="font-size:16px;line-height:1.7;color:#49685c;margin:0 0 26px;">' +
+    escapeHtml_(message) + '</p>' +
+    '<table role="presentation" cellspacing="0" cellpadding="0" border="0"><tr><td ' +
+    'style="background:#f65742;border-radius:12px;">' +
+    '<a href="' + actionUrl + '" style="display:inline-block;background:#f65742;' +
+    'padding:16px 24px;color:#ffffff;text-decoration:none;border-radius:12px;' +
+    'font-size:15px;font-weight:800;">' + escapeHtml_(button) + '</a>' +
+    '</td></tr></table>' +
+    '<p style="font-size:13px;line-height:1.6;color:#6b8076;margin:25px 0 0;">' +
+    escapeHtml_(note) + '</p></td></tr>' +
+    '<tr><td style="background:#f5f8f0;padding:24px 32px;border-top:1px solid #e1e9de;">' +
+    '<p style="margin:0 0 15px;color:#1d503e;font-size:13px;font-weight:700;">' +
+    '<a href="' + PICKPATH.liveReturn + '" style="color:#005a3e;">Website</a>' +
+    '&nbsp;&nbsp;·&nbsp;&nbsp;<a href="' + PICKPATH.privacyUrl +
+    '" style="color:#005a3e;">Privacy</a>' +
+    '&nbsp;&nbsp;·&nbsp;&nbsp;<a href="' + PICKPATH.termsUrl +
+    '" style="color:#005a3e;">Terms</a>' +
+    '&nbsp;&nbsp;·&nbsp;&nbsp;<a href="' + PICKPATH.supportUrl +
+    '" style="color:#005a3e;">Help</a></p>' +
+    '<p style="margin:0 0 10px;font-size:12px;line-height:1.65;color:#607469;">' +
+    'Sent by Sowell Solutions LLC<br>' + escapeHtml_(PICKPATH.businessAddress) + '</p>' +
+    '<p style="margin:0;font-size:12px;line-height:1.7;">' +
+    '<a href="' + unsubscribeUrl + '" style="color:#386b5b;text-decoration:underline;">' +
+    'Unsubscribe / stop these emails</a>' +
+    '&nbsp;&nbsp;·&nbsp;&nbsp;<a href="mailto:' + PICKPATH.supportEmail +
+    '" style="color:#386b5b;text-decoration:underline;">Contact us</a></p>' +
+    '</td></tr></table></td></tr></table>';
+  return top + main + '</body></html>';
 }
 
 function consentTextForVersion_(version) {
